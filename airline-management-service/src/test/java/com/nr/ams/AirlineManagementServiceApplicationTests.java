@@ -1,4 +1,4 @@
-package com.nr.airline_management_service;
+package com.nr.ams;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
