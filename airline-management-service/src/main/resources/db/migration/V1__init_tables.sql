@@ -12,13 +12,16 @@
 -- ---------------------------------------------------------------------------
 CREATE TABLE airport
 (
-    id         CHAR(4) PRIMARY KEY,          -- ICAO code (e.g. VOBL)
-    short_name VARCHAR(16)  NOT NULL UNIQUE, -- secondary key
-    name       VARCHAR(128) NOT NULL,
-    city       VARCHAR(64)  NOT NULL,
-    state      VARCHAR(64),
-    country    VARCHAR(64)  NOT NULL
+    id                          CHAR(4) PRIMARY KEY,          -- ICAO code (e.g. VOBL is Bengaluru Airport ICAO code)
+    name                        VARCHAR(128) NOT NULL,
+    city                        VARCHAR(64)  NOT NULL,
+    state                       VARCHAR(64),
+    country                     VARCHAR(64)  NOT NULL,
+    is_operational              BOOLEAN NOT NULL DEFAULT TRUE
 );
+
+CREATE INDEX idx_airport_city_state_country ON airport (lower(city), lower(state), lower(country));
+
 
 -- ---------------------------------------------------------------------------
 -- 5. Airline

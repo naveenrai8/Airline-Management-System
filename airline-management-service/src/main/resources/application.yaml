@@ -37,3 +37,6 @@ management:
   endpoint:
     health:
       show-details: always       # show the per-component (redis, db) status
+ams:
+  airport:
+    bulk-max-size: ${AMS_AIRPORT_BULK_MAX_SIZE:100}   # max airports in one POST /admin/airports
