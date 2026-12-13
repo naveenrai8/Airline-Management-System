@@ -1,11 +1,21 @@
 package com.nr.ams.service;
 
-import java.util.Locale;
+import java.util.regex.Pattern;
 
 /** Pure text helpers for BR-2, BR-7 and BR-12. */
 public final class TextNormalizer {
 
+    /** Any Unicode white space, including U+00A0 (String.trim() and plain \\s miss it). */
+    private static final Pattern WHITE_SPACE_RUN = Pattern.compile("(?U)\\s+");
+    private static final Pattern EDGE_WHITE_SPACE = Pattern.compile("(?U)^\\s+|\\s+$");
+    private static final Pattern ICAO_LETTERS = Pattern.compile("^[A-Za-z]{4}$");
+
     private TextNormalizer() {
+    }
+
+    /** Trims Unicode white space (including U+00A0) from both ends. Null stays null. */
+    public static String trim(String value) {
+        return value == null ? null : EDGE_WHITE_SPACE.matcher(value).replaceAll("");
     }
 
     /** Trims and collapses each run of whitespace to one space. Returns null for null input. */
@@ -13,21 +23,28 @@ public final class TextNormalizer {
         if (value == null) {
             return null;
         }
-        return value.trim().replaceAll("\\s+", " ");
+        return WHITE_SPACE_RUN.matcher(trim(value)).replaceAll(" ");
     }
 
-    /** BR-2: search input. Trimmed, collapsed, lower-cased; null when missing or blank. */
+    /** BR-2: search input. Trimmed and collapsed, not lower-cased; null when missing or blank. */
     public static String searchKey(String value) {
         String collapsed = collapse(value);
         if (collapsed == null || collapsed.isEmpty()) {
             return null;
         }
-        return collapsed.toLowerCase(Locale.ROOT);
+        return collapsed;
     }
 
-    /** BR-7: trims and upper-cases an ICAO. Returns null for null input. */
+    /**
+     * BR-7: trims, and upper-cases only a 4-letter ASCII value. Anything else is returned trimmed
+     * and unchanged so validation rejects it. Returns null for null input.
+     */
     public static String icao(String value) {
-        return value == null ? null : value.trim().toUpperCase(Locale.ROOT);
+        String trimmed = trim(value);
+        if (trimmed != null && ICAO_LETTERS.matcher(trimmed).matches()) {
+            return trimmed.toUpperCase(java.util.Locale.ROOT);
+        }
+        return trimmed;
     }
 
     /**

@@ -7,8 +7,10 @@ import jakarta.persistence.PostLoad;
 import jakarta.persistence.PostPersist;
 import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
+import jakarta.persistence.Version;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 import org.springframework.data.domain.Persistable;
@@ -19,6 +21,7 @@ import org.springframework.data.domain.Persistable;
  */
 @Entity
 @Table(name = "airport")
+@DynamicUpdate
 @Getter
 @NoArgsConstructor
 public class Airport implements Persistable<String> {
@@ -42,6 +45,11 @@ public class Airport implements Persistable<String> {
 
     @Column(name = "is_operational", nullable = false)
     private boolean operational;
+
+    /** Optimistic-locking counter. Internal: never in a response, never read from a request. */
+    @Version
+    @Column(name = "version", nullable = false)
+    private long version;
 
     /** True until the entity is persisted or loaded; makes save() call persist(). */
     @Transient

@@ -145,7 +145,7 @@ Call out CHAR / INTERVAL / NUMERIC columns, because the entity mapping needs car
 
 <!--
 Tests live in src/test/java, same package as the class under test.
-At least one end-to-end test through the API. Repository/SQL tests run against Compose Postgres with Flyway, not H2.
+At least one end-to-end test through the API. Repository/SQL tests run against the Testcontainers Postgres with Flyway, not H2 (see CLAUDE.md, test rules).
 -->
 
 | AC / BR | Test class | Test method | Type |

@@ -3,16 +3,20 @@ package com.nr.ams.service;
 import com.nr.ams.config.AirportProperties;
 import com.nr.ams.dto.AirportCreateRequest;
 import com.nr.ams.dto.AirportResponse;
+import com.nr.ams.dto.AirportResult;
 import com.nr.ams.dto.AirportUpdateRequest;
 import com.nr.ams.entity.Airport;
 import com.nr.ams.repository.AirportInfoRepository;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,13 +25,16 @@ import org.springframework.transaction.annotation.Transactional;
 public class AirportInfoService {
 
     private static final Pattern ICAO = Pattern.compile("^[A-Z]{4}$");
+    private static final String UNIQUE_VIOLATION = "23505";
 
     private final AirportInfoRepository repository;
     private final AirportProperties properties;
+    private final AirportEtags etags;
 
-    public AirportInfoService(AirportInfoRepository repository, AirportProperties properties) {
+    public AirportInfoService(AirportInfoRepository repository, AirportProperties properties, AirportEtags etags) {
         this.repository = repository;
         this.properties = properties;
+        this.etags = etags;
     }
 
     /** Searches operational airports by city, with optional state and country (BR-1 to BR-6). */
@@ -39,6 +46,14 @@ public class AirportInfoService {
         }
         return repository.search(cityKey, TextNormalizer.searchKey(state), TextNormalizer.searchKey(country))
                 .stream().map(AirportResponse::from).toList();
+    }
+
+    /** Loads one airport, on or off, with its current ETag. */
+    @Transactional(readOnly = true)
+    public AirportResult get(String rawIcao) {
+        String icao = checkIcao(rawIcao);
+        Airport airport = repository.findById(icao).orElseThrow(() -> new AirportNotFoundException(icao));
+        return result(airport);
     }
 
     /** Adds all airports or none (BR-8, BR-9). */
@@ -66,30 +81,75 @@ public class AirportInfoService {
         try {
             return repository.saveAllAndFlush(entities).stream().map(AirportResponse::from).toList();
         } catch (DataIntegrityViolationException e) {
+            if (!isUniqueViolation(e)) {
+                throw e;
+            }
             // Another request inserted the same ICAO between our check and the insert.
             throw new DuplicateAirportException(new TreeSet<>(seen));
         }
     }
 
-    /** Replaces name, city, state and country; leaves the operational flag alone (BR-10). */
+    /** Replaces name, city, state and country; leaves the operational flag alone (BR-10, BR-13). */
     @Transactional
-    public AirportResponse update(String icao, AirportUpdateRequest request) {
-        Airport airport = load(icao);
+    public AirportResult update(String icao, String ifMatch, AirportUpdateRequest request) {
+        Airport airport = loadForChange(icao, ifMatch);
         airport.updateDetails(request.airportName(), request.city(), request.state(), request.country());
-        return AirportResponse.from(airport);
+        flush(airport.getId());
+        return result(airport);
     }
 
-    /** Switches an airport on or off (BR-11, idempotent). */
+    /** Switches an airport on or off (BR-11, BR-13). Returns the new ETag. */
     @Transactional
-    public void setOperational(String icao, boolean operational) {
-        load(icao).setOperational(operational);
+    public String setOperational(String icao, boolean operational, String ifMatch) {
+        Airport airport = loadForChange(icao, ifMatch);
+        airport.setOperational(operational);
+        flush(airport.getId());
+        return etags.of(airport.getId(), airport.getVersion());
     }
 
-    private Airport load(String rawIcao) {
+    private AirportResult result(Airport airport) {
+        return new AirportResult(AirportResponse.from(airport), etags.of(airport.getId(), airport.getVersion()));
+    }
+
+    /** BR-13 steps 1 to 4. */
+    private Airport loadForChange(String rawIcao, String ifMatch) {
+        String icao = checkIcao(rawIcao);
+        if (ifMatch == null || TextNormalizer.trim(ifMatch).isEmpty()) {
+            throw new IfMatchRequiredException();
+        }
+        Airport airport = repository.findById(icao).orElseThrow(() -> new AirportNotFoundException(icao));
+        if (!etags.matches(ifMatch, icao, airport.getVersion())) {
+            throw new AirportChangedException(icao);
+        }
+        return airport;
+    }
+
+    private void flush(String icao) {
+        try {
+            repository.flush();
+        } catch (OptimisticLockingFailureException e) {
+            throw new AirportChangedException(icao);
+        }
+    }
+
+    /** BR-7: trim, check 4 ASCII letters, then upper-case. */
+    private static String checkIcao(String rawIcao) {
         String icao = TextNormalizer.icao(rawIcao);
         if (icao == null || !ICAO.matcher(icao).matches()) {
-            throw new InvalidIcaoException(rawIcao);
+            throw new InvalidIcaoException(TextNormalizer.trim(rawIcao));
         }
-        return repository.findById(icao).orElseThrow(() -> new AirportNotFoundException(icao));
+        return icao;
+    }
+
+    private static boolean isUniqueViolation(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof ConstraintViolationException cve && UNIQUE_VIOLATION.equals(cve.getSQLState())) {
+                return true;
+            }
+            if (t instanceof SQLException sql && UNIQUE_VIOLATION.equals(sql.getSQLState())) {
+                return true;
+            }
+        }
+        return false;
     }
 }

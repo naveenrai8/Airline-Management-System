@@ -40,3 +40,4 @@ management:
 ams:
   airport:
     bulk-max-size: ${AMS_AIRPORT_BULK_MAX_SIZE:100}   # max airports in one POST /admin/airports
+    etag-secret: ${AMS_AIRPORT_ETAG_SECRET:local-dev-etag-secret}   # HMAC key for admin ETags; set a real secret outside laptops
